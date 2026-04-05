@@ -255,7 +255,7 @@ class GrupoRepositoryImpl implements GrupoRepository {
     try {
       final response = await _supabase
           .from('miembros_grupo')
-          .select('*, usuarios(*)')
+          .select('*, usuarios!miembros_grupo_usuario_id_fkey(*)')
           .eq('grupo_id', grupoId)
           .order('fecha_union');
 
@@ -793,7 +793,7 @@ class GrupoRepositoryImpl implements GrupoRepository {
     // Obtener info completa del participante con join a usuarios
     final participanteData = await _supabase
         .from('participantes_sesion')
-        .select('*, usuarios(nombre, apodo, foto_perfil_url)')
+        .select('*, usuarios!participantes_sesion_usuario_id_fkey(nombre, apodo, foto_perfil_url)')
         .eq('id', participanteId)
         .single();
 
