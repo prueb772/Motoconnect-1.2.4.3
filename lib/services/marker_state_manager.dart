@@ -72,6 +72,8 @@ class MarkerRetryTask implements Comparable<MarkerRetryTask> {
   final String? photoUrl;
   final String displayName;
   final bool isPaused;
+  final bool isStale;
+  final bool isDisconnected;
   final int priority;
   final DateTime scheduledFor;
 
@@ -81,6 +83,8 @@ class MarkerRetryTask implements Comparable<MarkerRetryTask> {
     required this.photoUrl,
     required this.displayName,
     required this.isPaused,
+    required this.isStale,
+    required this.isDisconnected,
     required this.priority,
     required this.scheduledFor,
   });
@@ -132,8 +136,10 @@ class MarkerStateManager {
     required String? photoUrl,
     required String displayName,
     required bool isPaused,
+    bool isStale = false,
+    bool isDisconnected = false,
   }) async {
-    final cacheKey = '${userId}_${isPaused ? 'paused' : 'active'}';
+    final cacheKey = '${userId}_${isDisconnected ? 'disconnected' : isStale ? 'stale' : isPaused ? 'paused' : 'active'}';
     final metadata = _markerMetadata[cacheKey];
 
     // Cache hit válido
@@ -160,6 +166,8 @@ class MarkerStateManager {
       photoUrl: photoUrl,
       displayName: displayName,
       isPaused: isPaused,
+      isStale: isStale,
+      isDisconnected: isDisconnected,
       cacheKey: cacheKey,
     );
   }
@@ -170,6 +178,8 @@ class MarkerStateManager {
     required String? photoUrl,
     required String displayName,
     required bool isPaused,
+    required bool isStale,
+    required bool isDisconnected,
     required String cacheKey,
   }) async {
     // Marcar como loading
@@ -186,6 +196,8 @@ class MarkerStateManager {
         photoUrl: photoUrl,
         displayName: displayName,
         isPaused: isPaused,
+        isStale: isStale,
+        isDisconnected: isDisconnected,
       );
 
       // Éxito: cachear con timestamp
@@ -205,7 +217,7 @@ class MarkerStateManager {
       debugPrint('❌ Error creando marcador: $displayName - $e');
 
       // Encolar retry con exponential backoff
-      _enqueueRetry(cacheKey, userId, photoUrl, displayName, isPaused);
+      _enqueueRetry(cacheKey, userId, photoUrl, displayName, isPaused, isStale, isDisconnected);
 
       // Retornar fallback inmediatamente
       return _createFallbackMarker();
@@ -219,6 +231,8 @@ class MarkerStateManager {
     String? photoUrl,
     String displayName,
     bool isPaused,
+    bool isStale,
+    bool isDisconnected,
   ) {
     final metadata = _markerMetadata[cacheKey];
     if (metadata == null || metadata.retryCount >= maxRetries) {
@@ -238,6 +252,8 @@ class MarkerStateManager {
       photoUrl: photoUrl,
       displayName: displayName,
       isPaused: isPaused,
+      isStale: isStale,
+      isDisconnected: isDisconnected,
       priority: maxRetries - retryCount, // Menos intentos = mayor prioridad
       scheduledFor: DateTime.now().add(delay),
     ));
@@ -281,6 +297,8 @@ class MarkerStateManager {
         photoUrl: task.photoUrl,
         displayName: task.displayName,
         isPaused: task.isPaused,
+        isStale: task.isStale,
+        isDisconnected: task.isDisconnected,
         cacheKey: task.cacheKey,
       );
     }
@@ -291,6 +309,8 @@ class MarkerStateManager {
     required String? photoUrl,
     required String displayName,
     required bool isPaused,
+    required bool isStale,
+    required bool isDisconnected,
   }) async {
     try {
       // Tamaño del marcador optimizado para evitar saturación visual
@@ -298,11 +318,19 @@ class MarkerStateManager {
       final recorder = ui.PictureRecorder();
       final canvas = Canvas(recorder);
 
-      // Fondo circular teal (o gris si está pausado)
-      final paint = Paint()
-        ..color = isPaused
-            ? Colors.grey.withValues(alpha: 0.5)
-            : Colors.teal;
+      // Determinar color de fondo
+      Color bgColor;
+      if (isDisconnected) {
+        bgColor = Colors.grey.withValues(alpha: 0.5);
+      } else if (isStale) {
+        bgColor = Colors.amber;
+      } else if (isPaused) {
+        bgColor = Colors.orange;
+      } else {
+        bgColor = Colors.teal;
+      }
+
+      final paint = Paint()..color = bgColor;
 
       canvas.drawCircle(
         const Offset(size / 2, size / 2),
