@@ -1,0 +1,290 @@
+-- WARNING: This schema is for context only and is not meant to be run.
+-- Table order and constraints may not be valid for execution.
+
+CREATE TABLE public.comentarios_comunidad (
+  id uuid NOT NULL DEFAULT uuid_generate_v4(),
+  usuario_id uuid NOT NULL,
+  contenido text,
+  titulo text,
+  tipo text NOT NULL DEFAULT 'texto'::text CHECK (tipo = ANY (ARRAY['texto'::text, 'ruta_compartida'::text, 'evento_compartido'::text, 'imagen'::text, 'video'::text])),
+  fecha timestamp with time zone DEFAULT now(),
+  imagen_url text,
+  categoria text,
+  referencia_ruta_id uuid,
+  referencia_evento_id uuid,
+  referencia_taller_id uuid,
+  likes_count integer DEFAULT 0,
+  comentarios_count integer DEFAULT 0,
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  media_url text,
+  CONSTRAINT comentarios_comunidad_pkey PRIMARY KEY (id),
+  CONSTRAINT comentarios_comunidad_referencia_taller_id_fkey FOREIGN KEY (referencia_taller_id) REFERENCES public.talleres(id),
+  CONSTRAINT comentarios_comunidad_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id),
+  CONSTRAINT comentarios_comunidad_referencia_ruta_id_fkey FOREIGN KEY (referencia_ruta_id) REFERENCES public.rutas_realizadas(id),
+  CONSTRAINT comentarios_comunidad_referencia_evento_id_fkey FOREIGN KEY (referencia_evento_id) REFERENCES public.eventos(id)
+);
+CREATE TABLE public.evento_grupos (
+  evento_id uuid NOT NULL,
+  grupo_id uuid NOT NULL,
+  CONSTRAINT evento_grupos_pkey PRIMARY KEY (evento_id, grupo_id),
+  CONSTRAINT evento_grupos_evento_id_fkey FOREIGN KEY (evento_id) REFERENCES public.eventos(id),
+  CONSTRAINT evento_grupos_grupo_id_fkey FOREIGN KEY (grupo_id) REFERENCES public.grupos_ruta(id)
+);
+CREATE TABLE public.eventos (
+  id uuid NOT NULL DEFAULT uuid_generate_v4(),
+  titulo text NOT NULL,
+  descripcion text NOT NULL DEFAULT ''::text,
+  fecha_hora timestamp with time zone NOT NULL,
+  punto_encuentro text DEFAULT ''::text,
+  creado_por uuid NOT NULL,
+  max_participants integer,
+  participants_count integer DEFAULT 0,
+  estado text DEFAULT 'activo'::text CHECK (estado = ANY (ARRAY['activo'::text, 'cancelado'::text, 'finalizado'::text, 'borrador'::text])),
+  requires_approval boolean DEFAULT false,
+  is_public boolean DEFAULT true,
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  foto_url text,
+  punto_encuentro_lat double precision,
+  punto_encuentro_lng double precision,
+  destino text,
+  destino_lat double precision,
+  destino_lng double precision,
+  reminder_24h_sent boolean NOT NULL DEFAULT false,
+  reminder_2h_sent boolean NOT NULL DEFAULT false,
+  CONSTRAINT eventos_pkey PRIMARY KEY (id),
+  CONSTRAINT eventos_creado_por_fkey FOREIGN KEY (creado_por) REFERENCES public.usuarios(id)
+);
+CREATE TABLE public.fcm_tokens (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  usuario_id uuid NOT NULL,
+  token text NOT NULL,
+  plataforma text NOT NULL DEFAULT 'android'::text,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT fcm_tokens_pkey PRIMARY KEY (id),
+  CONSTRAINT fcm_tokens_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id)
+);
+CREATE TABLE public.grupos_ruta (
+  id uuid NOT NULL DEFAULT uuid_generate_v4(),
+  nombre text NOT NULL,
+  descripcion text,
+  codigo_invitacion text NOT NULL UNIQUE,
+  creado_por uuid NOT NULL,
+  activo boolean DEFAULT true,
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  foto_url text,
+  CONSTRAINT grupos_ruta_pkey PRIMARY KEY (id),
+  CONSTRAINT grupos_ruta_creado_por_fkey FOREIGN KEY (creado_por) REFERENCES public.usuarios(id)
+);
+CREATE TABLE public.miembros_grupo (
+  id uuid NOT NULL DEFAULT uuid_generate_v4(),
+  grupo_id uuid NOT NULL,
+  usuario_id uuid NOT NULL,
+  es_admin boolean DEFAULT false,
+  fecha_union timestamp with time zone DEFAULT now(),
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT miembros_grupo_pkey PRIMARY KEY (id),
+  CONSTRAINT miembros_grupo_grupo_id_fkey FOREIGN KEY (grupo_id) REFERENCES public.grupos_ruta(id),
+  CONSTRAINT miembros_grupo_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id)
+);
+CREATE TABLE public.participantes_eventos (
+  id uuid NOT NULL DEFAULT uuid_generate_v4(),
+  evento_id uuid NOT NULL,
+  usuario_id uuid NOT NULL,
+  estado text DEFAULT 'confirmado'::text CHECK (estado = ANY (ARRAY['confirmado'::text, 'posible'::text, 'no_asiste'::text])),
+  fecha_registro timestamp with time zone DEFAULT now(),
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT participantes_eventos_pkey PRIMARY KEY (id),
+  CONSTRAINT participantes_eventos_evento_id_fkey FOREIGN KEY (evento_id) REFERENCES public.eventos(id),
+  CONSTRAINT participantes_eventos_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id)
+);
+CREATE TABLE public.participantes_sesion (
+  id uuid NOT NULL DEFAULT uuid_generate_v4(),
+  sesion_id uuid NOT NULL,
+  usuario_id uuid NOT NULL,
+  estado_aprobacion text NOT NULL DEFAULT 'pendiente'::text,
+  tracking_activo boolean DEFAULT true,
+  fecha_solicitud timestamp with time zone DEFAULT now(),
+  fecha_aprobacion timestamp with time zone,
+  aprobado_por uuid,
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  conexion_perdida boolean NOT NULL DEFAULT false,
+  CONSTRAINT participantes_sesion_pkey PRIMARY KEY (id),
+  CONSTRAINT participantes_sesion_sesion_id_fkey FOREIGN KEY (sesion_id) REFERENCES public.sesiones_ruta_activa(id),
+  CONSTRAINT participantes_sesion_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id),
+  CONSTRAINT participantes_sesion_aprobado_por_fkey FOREIGN KEY (aprobado_por) REFERENCES public.usuarios(id)
+);
+CREATE TABLE public.progreso_navegacion_tiempo_real (
+  id uuid NOT NULL DEFAULT uuid_generate_v4(),
+  sesion_navegacion_id uuid NOT NULL,
+  usuario_id uuid NOT NULL,
+  paso_actual integer NOT NULL,
+  ubicacion_lat double precision NOT NULL,
+  ubicacion_lng double precision NOT NULL,
+  distancia_siguiente_paso double precision,
+  eta_segundos integer,
+  distancia_restante_metros double precision,
+  ultima_actualizacion timestamp with time zone DEFAULT now(),
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT progreso_navegacion_tiempo_real_pkey PRIMARY KEY (id),
+  CONSTRAINT progreso_navegacion_tiempo_real_sesion_navegacion_id_fkey FOREIGN KEY (sesion_navegacion_id) REFERENCES public.sesiones_navegacion(id),
+  CONSTRAINT progreso_navegacion_tiempo_real_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id)
+);
+CREATE TABLE public.rutas_realizadas (
+  id uuid NOT NULL DEFAULT uuid_generate_v4(),
+  usuario_id uuid NOT NULL,
+  nombre_ruta text NOT NULL,
+  descripcion_ruta text,
+  fecha timestamp with time zone DEFAULT now(),
+  puntos jsonb NOT NULL,
+  distancia_km numeric,
+  duracion_minutos integer,
+  imagen_url text,
+  punto_inicio text,
+  punto_fin text,
+  tipo_via text,
+  valor_paisajistico integer CHECK (valor_paisajistico >= 1 AND valor_paisajistico <= 5),
+  puntos_interes jsonb,
+  estado text DEFAULT 'activa'::text CHECK (estado = ANY (ARRAY['activa'::text, 'archivada'::text, 'borrador'::text])),
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  tipo text NOT NULL DEFAULT 'planificada'::text CHECK (tipo = ANY (ARRAY['planificada'::text, 'realizada'::text])),
+  CONSTRAINT rutas_realizadas_pkey PRIMARY KEY (id),
+  CONSTRAINT rutas_realizadas_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id)
+);
+CREATE TABLE public.rutas_sesion (
+  id uuid NOT NULL DEFAULT uuid_generate_v4(),
+  sesion_id uuid NOT NULL UNIQUE,
+  destino_lat double precision NOT NULL,
+  destino_lng double precision NOT NULL,
+  destino_nombre text,
+  compartida_por uuid NOT NULL,
+  fecha_compartida timestamp with time zone DEFAULT now(),
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT rutas_sesion_pkey PRIMARY KEY (id),
+  CONSTRAINT rutas_sesion_sesion_id_fkey FOREIGN KEY (sesion_id) REFERENCES public.sesiones_ruta_activa(id),
+  CONSTRAINT rutas_sesion_compartida_por_fkey FOREIGN KEY (compartida_por) REFERENCES public.usuarios(id)
+);
+CREATE TABLE public.sesiones_navegacion (
+  id uuid NOT NULL DEFAULT uuid_generate_v4(),
+  usuario_id uuid,
+  sesion_grupal_id uuid,
+  origen_lat double precision NOT NULL,
+  origen_lng double precision NOT NULL,
+  destino_lat double precision NOT NULL,
+  destino_lng double precision NOT NULL,
+  destino_nombre text,
+  steps jsonb NOT NULL,
+  polyline jsonb NOT NULL,
+  distancia_total_metros double precision NOT NULL,
+  duracion_total_segundos integer NOT NULL,
+  estado text NOT NULL DEFAULT 'planning'::text,
+  paso_actual integer DEFAULT 0,
+  distancia_recorrida_metros double precision DEFAULT 0,
+  fecha_inicio timestamp with time zone DEFAULT now(),
+  fecha_fin timestamp with time zone,
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT sesiones_navegacion_pkey PRIMARY KEY (id),
+  CONSTRAINT sesiones_navegacion_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id),
+  CONSTRAINT sesiones_navegacion_sesion_grupal_id_fkey FOREIGN KEY (sesion_grupal_id) REFERENCES public.sesiones_ruta_activa(id)
+);
+CREATE TABLE public.sesiones_ruta_activa (
+  id uuid NOT NULL DEFAULT uuid_generate_v4(),
+  grupo_id uuid NOT NULL,
+  ruta_id uuid,
+  nombre_sesion text NOT NULL,
+  descripcion text,
+  estado text DEFAULT 'activa'::text CHECK (estado = ANY (ARRAY['activa'::text, 'pausada'::text, 'finalizada'::text])),
+  iniciada_por uuid NOT NULL,
+  fecha_inicio timestamp with time zone DEFAULT now(),
+  fecha_fin timestamp with time zone,
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT sesiones_ruta_activa_pkey PRIMARY KEY (id),
+  CONSTRAINT sesiones_ruta_activa_grupo_id_fkey FOREIGN KEY (grupo_id) REFERENCES public.grupos_ruta(id),
+  CONSTRAINT sesiones_ruta_activa_ruta_id_fkey FOREIGN KEY (ruta_id) REFERENCES public.rutas_realizadas(id),
+  CONSTRAINT sesiones_ruta_activa_iniciada_por_fkey FOREIGN KEY (iniciada_por) REFERENCES public.usuarios(id)
+);
+CREATE TABLE public.solicitudes_grupo (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  grupo_id uuid NOT NULL,
+  usuario_id uuid NOT NULL,
+  estado text DEFAULT 'pendiente'::text CHECK (estado = ANY (ARRAY['pendiente'::text, 'aprobado'::text, 'rechazado'::text])),
+  fecha_solicitud timestamp with time zone DEFAULT now(),
+  fecha_resolucion timestamp with time zone,
+  resuelto_por uuid,
+  fue_bloqueado_antes boolean DEFAULT false,
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT solicitudes_grupo_pkey PRIMARY KEY (id),
+  CONSTRAINT solicitudes_grupo_grupo_id_fkey FOREIGN KEY (grupo_id) REFERENCES public.grupos_ruta(id),
+  CONSTRAINT solicitudes_grupo_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id),
+  CONSTRAINT solicitudes_grupo_resuelto_por_fkey FOREIGN KEY (resuelto_por) REFERENCES public.usuarios(id)
+);
+CREATE TABLE public.spatial_ref_sys (
+  srid integer NOT NULL CHECK (srid > 0 AND srid <= 998999),
+  auth_name character varying,
+  auth_srid integer,
+  srtext character varying,
+  proj4text character varying,
+  CONSTRAINT spatial_ref_sys_pkey PRIMARY KEY (srid)
+);
+CREATE TABLE public.talleres (
+  id uuid NOT NULL DEFAULT uuid_generate_v4(),
+  nombre text NOT NULL,
+  direccion text,
+  telefono text,
+  horario text,
+  latitud numeric,
+  longitud numeric,
+  creado_por uuid,
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT talleres_pkey PRIMARY KEY (id),
+  CONSTRAINT talleres_creado_por_fkey FOREIGN KEY (creado_por) REFERENCES public.usuarios(id)
+);
+CREATE TABLE public.ubicaciones_tiempo_real (
+  id uuid NOT NULL DEFAULT uuid_generate_v4(),
+  sesion_id uuid NOT NULL,
+  usuario_id uuid NOT NULL,
+  latitud numeric NOT NULL,
+  longitud numeric NOT NULL,
+  velocidad numeric,
+  direccion numeric,
+  altitud numeric,
+  precision_metros numeric,
+  ultima_actualizacion timestamp with time zone DEFAULT now(),
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT ubicaciones_tiempo_real_pkey PRIMARY KEY (id),
+  CONSTRAINT ubicaciones_tiempo_real_sesion_id_fkey FOREIGN KEY (sesion_id) REFERENCES public.sesiones_ruta_activa(id),
+  CONSTRAINT ubicaciones_tiempo_real_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id)
+);
+CREATE TABLE public.usuarios (
+  id uuid NOT NULL,
+  correo text NOT NULL,
+  nombre text NOT NULL,
+  modelo_moto text,
+  foto_perfil_url text,
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  apodo text,
+  CONSTRAINT usuarios_pkey PRIMARY KEY (id),
+  CONSTRAINT usuarios_id_fkey FOREIGN KEY (id) REFERENCES auth.users(id)
+);
+CREATE TABLE public.usuarios_bloqueados_grupo (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  grupo_id uuid NOT NULL,
+  usuario_id uuid NOT NULL,
+  bloqueado_por uuid,
+  motivo text CHECK (motivo = ANY (ARRAY['expulsado'::text, 'abandono'::text])),
+  fecha_bloqueo timestamp with time zone DEFAULT now(),
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT usuarios_bloqueados_grupo_pkey PRIMARY KEY (id),
+  CONSTRAINT usuarios_bloqueados_grupo_grupo_id_fkey FOREIGN KEY (grupo_id) REFERENCES public.grupos_ruta(id),
+  CONSTRAINT usuarios_bloqueados_grupo_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id),
+  CONSTRAINT usuarios_bloqueados_grupo_bloqueado_por_fkey FOREIGN KEY (bloqueado_por) REFERENCES public.usuarios(id)
+);
