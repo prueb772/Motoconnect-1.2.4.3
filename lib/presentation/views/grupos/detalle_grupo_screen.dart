@@ -678,7 +678,7 @@ class _DetalleGrupoScreenBodyState extends State<_DetalleGrupoScreenBody>
             BlocProvider(
               create: (context) => MapaTrackingBloc(
                 grupoRepository: context.read<GrupoRepository>(),
-                trackingService: context.read<LocationTrackingService>(),
+                trackingService: LocationTrackingService(),
               )..add(MapaTrackingIniciar(sesion.id)),
             ),
           ],
