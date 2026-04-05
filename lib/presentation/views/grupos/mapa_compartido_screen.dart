@@ -153,6 +153,7 @@ class _MapaCompartidoScreenState extends State<MapaCompartidoScreen>
   bool _panelParticipantesVisible = false;
 
   Timer? _timerRefreshPanel;
+  Timer? _timerStaleness;
 
 
   // Ajuste manual del destino compartido (drag del marcador, solo local)
@@ -170,6 +171,8 @@ class _MapaCompartidoScreenState extends State<MapaCompartidoScreen>
   List<ParticipanteSesionModel> _participantesCache = [];
   bool _participantesReady = false;
   bool _trackingIniciado = false;
+
+  bool _hayParticipanteSinConexion = false;
 
   @override
   void initState() {
@@ -199,6 +202,12 @@ class _MapaCompartidoScreenState extends State<MapaCompartidoScreen>
     // Pre-generar icono de flecha para el usuario principal
     _createArrowIcon();
 
+    _timerStaleness = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted && _trackingActivo) {
+        setState(() {});
+      }
+    });
+
     // Suscribirse a progreso de navegación y configurar limpieza de marcadores periódica
     _suscribirseAProgresoNavegacion();
 
@@ -223,6 +232,7 @@ class _MapaCompartidoScreenState extends State<MapaCompartidoScreen>
     _estadoSesionSubscription?.cancel();
     _conectadoSubscription?.cancel();
     _timerRefreshPanel?.cancel();
+    _timerStaleness?.cancel();
     _navigationLocationSubscription?.cancel();
     _miPosicionSubscription?.cancel();
     if (_trackingActivo) {
@@ -502,23 +512,28 @@ class _MapaCompartidoScreenState extends State<MapaCompartidoScreen>
         continue;
       }
 
-      final estaPausado = !participante.trackingActivo;
-      final estaDesconectado = participante.conexionPerdida;
+      final estadoConexion = _estadoConexionLocal(participante);
+      final isPaused = estadoConexion == _EstadoConexion.pausado;
+      final isDisconnected = estadoConexion == _EstadoConexion.sinConexion;
+      final isStale = estadoConexion == _EstadoConexion.sinActualizacion;
 
       // Obtener o crear marcador con retry automático
-      // Tanto pausado como sin conexión usan el estilo grisado
       final icon = await _markerManager.getOrCreateMarker(
         userId: ubicacion.usuarioId,
         photoUrl: participante.fotoPerfilUrl,
         displayName: participante.nombreMostrar,
-        isPaused: estaPausado || estaDesconectado,
+        isPaused: isPaused,
+        isStale: isStale,
+        isDisconnected: isDisconnected,
       );
 
       // Etiqueta de estado para el infoWindow
       final String estadoLabel;
-      if (estaDesconectado) {
+      if (isDisconnected) {
         estadoLabel = ' (Sin conexión)';
-      } else if (estaPausado) {
+      } else if (isStale) {
+        estadoLabel = ' (Sin actualización)';
+      } else if (isPaused) {
         estadoLabel = ' (Pausado)';
       } else {
         estadoLabel = '';
@@ -596,16 +611,17 @@ class _MapaCompartidoScreenState extends State<MapaCompartidoScreen>
       final futures = <Future>[];
 
       for (final participante in batch) {
-        // Generar versión activa y pausada
-        for (final estaPausado in [false, true]) {
-          futures.add(
-            _markerManager
-                .getOrCreateMarker(
-                  userId: participante.usuarioId,
-                  photoUrl: participante.fotoPerfilUrl,
-                  displayName: participante.nombreMostrar,
-                  isPaused: estaPausado,
-                )
+        // Generar versión activa
+        futures.add(
+          _markerManager
+              .getOrCreateMarker(
+                userId: participante.usuarioId,
+                photoUrl: participante.fotoPerfilUrl,
+                displayName: participante.nombreMostrar,
+                isPaused: false,
+                isStale: false,
+                isDisconnected: false,
+              )
                 .catchError((e) {
                   debugPrint(
                     '❌ Error pre-generando marcador: ${participante.nombreMostrar} - $e',
@@ -613,9 +629,8 @@ class _MapaCompartidoScreenState extends State<MapaCompartidoScreen>
                   return BitmapDescriptor.defaultMarkerWithHue(
                     BitmapDescriptor.hueCyan,
                   );
-                }),
-          );
-        }
+              }),
+        );
       }
 
       // AWAIT batch antes de continuar
@@ -658,11 +673,18 @@ class _MapaCompartidoScreenState extends State<MapaCompartidoScreen>
     return BlocListener<MapaSesionBloc, MapaSesionState>(
       listener: (context, state) {
         if (mounted && state.participantes != _participantesCache) {
+          final hayAlguienSinConexion = state.participantes
+              .where((p) => p.estaAprobado && p.conexionPerdida)
+              .isNotEmpty;
+
           setState(() {
             _participantes = state.participantes;
             _participantesCache = state.participantes;
             _participantesMap = state.participantesMap;
             _participantesReady = true;
+            if (hayAlguienSinConexion != _hayParticipanteSinConexion) {
+              _hayParticipanteSinConexion = hayAlguienSinConexion;
+            }
           });
           _preGenerarMarcadores(state.participantes);
           final trackingState = context.read<MapaTrackingBloc>().state;
@@ -822,6 +844,9 @@ class _MapaCompartidoScreenState extends State<MapaCompartidoScreen>
             builder: (context, trackingState) {
               if (trackingState.conexionPerdida || trackingState.mostrarMensajeRestablecida) {
                 return _buildBannerConexion(trackingState.conexionPerdida);
+              }
+              if (_hayParticipanteSinConexion) {
+                return _buildBannerParticipanteSinConexion();
               }
               return const SizedBox.shrink();
             },
@@ -1812,6 +1837,37 @@ class _MapaCompartidoScreenState extends State<MapaCompartidoScreen>
   // ========================================
   // BANNER DE ESTADO DE CONEXIÓN
   // ========================================
+
+  Widget _buildBannerParticipanteSinConexion() {
+    return Positioned(
+      top: 0,
+      left: 0,
+      right: 0,
+      child: Material(
+        elevation: 4,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          color: Colors.grey[700],
+          child: Row(
+            children: [
+              const Icon(
+                Icons.wifi_off,
+                color: Colors.white,
+                size: 18,
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Un participante perdió conexión',
+                  style: TextStyle(color: Colors.white, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _buildBannerConexion(bool perdida) {
     return Positioned(
